@@ -1,0 +1,21 @@
+# Runtime data, logs, and local secrets
+/data/
+/logs/
+*.log
+.env
+.env.*
+
+# Dependencies and build outputs
+node_modules/
+/target/
+*.class
+/litedoc-server.jar
+
+# Keep frontend/dist tracked: Maven packages it into the executable JAR.
+
+# IDE and operating-system files
+/.idea/
+/.vscode/
+*.iml
+.DS_Store
+Thumbs.db

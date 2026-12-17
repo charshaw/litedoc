@@ -1,0 +1,64 @@
+server:
+  port: ${SERVER_PORT:8080}
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/css,application/javascript,image/svg+xml
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: litedoc
+  datasource:
+    url: jdbc:sqlite:${SQLITE_PATH:./data/litedoc.db}?journal_mode=WAL&synchronous=NORMAL&foreign_keys=ON&busy_timeout=15000
+    username:
+    password:
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      maximum-pool-size: 8
+      minimum-idle: 1
+      connection-timeout: 30000
+      connection-init-sql: PRAGMA foreign_keys=ON
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+      continue-on-error: false
+      schema-locations: classpath:sqlite-schema.sql
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 55MB
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: Asia/Shanghai
+
+app:
+  storage-root: ${STORAGE_ROOT:./data}
+  jwt-secret: ${JWT_SECRET:LiteDoc-Change-This-Production-Secret-2026-At-Least-32-Bytes}
+  jwt-expiry-days: ${JWT_EXPIRY_DAYS:7}
+  cookie-secure: ${COOKIE_SECURE:false}
+  seed-demo: ${SEED_DEMO:false}
+  public-base-url: ${PUBLIC_BASE_URL:}
+  upload-max-bytes: 52428800
+  extracted-text-limit: 300000
+
+logging:
+  level:
+    root: INFO
+    com.litedoc: INFO
+    org.eclipse.jgit: WARN
+  file:
+    name: ${LOG_FILE:./logs/litedoc.log}
+  logback:
+    rollingpolicy:
+      file-name-pattern: ${LOG_FILE:./logs/litedoc.log}.%d{yyyy-MM-dd}.%i.gz
+      max-file-size: 10MB
+      max-history: 14
+      total-size-cap: 500MB
+      clean-history-on-start: false
+
