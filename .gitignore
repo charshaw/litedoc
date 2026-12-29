@@ -7,11 +7,10 @@
 
 # Dependencies and build outputs
 node_modules/
+/frontend/dist/
 /target/
 *.class
 /litedoc-server.jar
-
-# Keep frontend/dist tracked: Maven packages it into the executable JAR.
 
 # IDE and operating-system files
 /.idea/

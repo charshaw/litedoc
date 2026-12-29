@@ -1,1 +1,0 @@
-import{_ as r}from"./index-CApm75-h.js";const t=new URL("/sd/assets/pdf.worker-1e64c8240e54-CIqJB0yW.mjs",import.meta.url).href,s=()=>r(()=>import("./pdf-worker-inline-1e64c8240e54-TdemV1K0.js"),[]).then(e=>e.default);export{t as default,s as loadInlineWorkerSource};

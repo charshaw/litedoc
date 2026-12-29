@@ -26,7 +26,7 @@ Linux 后台运行：
 ./scripts/server.sh stop
 ```
 
-不需要 Nginx、MySQL、Node.js 或 Git 客户端。直接访问：
+部署预构建 JAR 时不需要 Nginx、MySQL、Node.js 或 Git 客户端。直接访问：
 
 ```text
 http://服务器IP:8080/sd/
@@ -61,10 +61,20 @@ Windows 可额外携带 `scripts/run.ps1` 和 `scripts/backup.ps1`。目录示�
 ```text
 pom.xml
 src/
-frontend/dist/
+frontend/
 ```
 
-服务器需要 JDK 8+；自行构建时还需要 Maven。`frontend/dist` 是预构建前端，不需要安装 Node.js。
+从源码构建需要 JDK 8+、Maven、Node.js 和 npm。`frontend/dist` 是本地构建产物，不纳入 Git 仓库；执行 `./scripts/run.sh`、`./scripts/server.sh start` 或 `.\scripts\run.ps1` 时会自动安装前端依赖、构建前端，再打包 JAR。
+
+手动构建命令：
+
+```bash
+cd frontend
+npm ci
+npm run build
+cd ..
+mvn -DskipTests package
+```
 
 ## 在线编辑
 

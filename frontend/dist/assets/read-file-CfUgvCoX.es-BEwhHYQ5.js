@@ -1,1 +1,0 @@
-var o=a=>new Promise((n,e)=>{const r=new FileReader;r.onload=()=>{r.result instanceof ArrayBuffer?n(r.result):e(new TypeError("FileReader did not produce an ArrayBuffer"))},r.onerror=e,r.readAsArrayBuffer(a)});export{o as r};
