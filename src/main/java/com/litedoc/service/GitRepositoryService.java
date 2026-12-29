@@ -100,9 +100,9 @@ public class GitRepositoryService {
         }
     }
 
-    public String commitChanges(String repoKey, String branch, Map<String, byte[]> upserts,
-                                Set<String> exactDeletes, Set<String> directoryDeletes,
-                                AuthUser actor, String message) {
+    public synchronized String commitChanges(String repoKey, String branch, Map<String, byte[]> upserts,
+                                             Set<String> exactDeletes, Set<String> directoryDeletes,
+                                             AuthUser actor, String message) {
         Map<String, byte[]> safeUpserts = upserts == null ? Collections.<String, byte[]>emptyMap() : upserts;
         Set<String> safeExact = exactDeletes == null ? Collections.<String>emptySet() : exactDeletes;
         Set<String> safeDirs = directoryDeletes == null ? Collections.<String>emptySet() : directoryDeletes;

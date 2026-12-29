@@ -26,7 +26,7 @@ Linux 后台运行：
 ./scripts/server.sh stop
 ```
 
-不需要 Nginx、MySQL、Node.js 或 Git 客户端。直接访问：
+部署预构建 JAR 时不需要 Nginx、MySQL、Node.js 或 Git 客户端。直接访问：
 
 ```text
 http://服务器IP:8080/sd/
@@ -61,10 +61,40 @@ Windows 可额外携带 `scripts/run.ps1` 和 `scripts/backup.ps1`。目录示�
 ```text
 pom.xml
 src/
-frontend/dist/
+frontend/
 ```
 
-服务器需要 JDK 8+；自行构建时还需要 Maven。`frontend/dist` 是预构建前端，不需要安装 Node.js。
+从源码构建需要 JDK 8+、Maven、Node.js 和 npm。`frontend/dist` 是本地构建产物，不纳入 Git 仓库；执行 `./scripts/run.sh`、`./scripts/server.sh start` 或 `.\scripts\run.ps1` 时会自动安装前端依赖、构建前端，再打包 JAR。
+
+手动构建命令：
+
+```bash
+cd frontend
+npm ci
+npm run build
+cd ..
+mvn -DskipTests package
+```
+
+## 在线编辑
+
+文件列表提供“预览”和“编辑”两个入口。拥有 `file:update` 权限的成员可以直接在线编辑以下文件：
+
+- `.docx`：使用 [SuperDoc](https://github.com/superdoc/docx-editor) 进行 Word 排版和正文编辑，并导出为标准 DOCX；工具栏、右键菜单、查找替换和标尺设置均使用中文界面。
+- `.xlsx`：使用 [Univer](https://github.com/dream-num/univer) 在线编辑，支持多工作表、公式、合并单元格、行高列宽、基础样式、筛选以及隐藏/取消隐藏行列；筛选入口位于表格“数据”工具栏，行列隐藏与取消隐藏在行号/列标右键菜单中操作。保存时通过内置适配层导出标准 XLSX，并保留筛选条件与隐藏状态。
+- `.md` / `.markdown`：使用 `md-editor-v3` 进行 Markdown 编辑，编辑页提供“编辑 / 预览”两个页签查看渲染效果。
+- `.json`：使用 CodeMirror 6 编辑并提供 JSON 语法高亮。
+- `.txt` 以及常见文本/代码文件：全部按纯文本处理，仅提供基础文本编辑。
+
+编辑内容不会自动保存。点击“保存并提交”或按 `Ctrl+S` 才会生成一个新版本并写入一次 Git commit。每次保存都不会覆盖已有历史，可在版本页下载、对比或恢复。
+
+所有文件详情抽屉使用统一宽度；抽屉右上角可切换全屏预览或全屏编辑，按 `Esc` 退出全屏。
+
+项目文件页的“新建文档”支持 `txt`、`md`、`json` 三种文本类型，并可填写可选初始内容；创建时会生成 v1 和一次 Git commit，完成后停留在文件列表页。桌面端左侧导航栏可通过顶栏按钮收起或展开，状态会保存在浏览器中。
+
+Word 文档预览直接使用 SuperDoc 只读分页渲染，PPTX 预览使用浏览器内 `@aiden0z/pptx-renderer` 渲染，不需要在服务器安装 Office、LibreOffice 或额外文档服务，保持单 JAR 一键部署。
+
+SuperDoc 使用 AGPL-3.0 许可证；如用于闭源商业部署，请按其官方许可说明评估商业授权。Univer、`@aiden0z/pptx-renderer` 使用 Apache-2.0 许可证；`md-editor-v3` 与 CodeMirror 使用 MIT 许可证。
 
 ## 环境变量
 

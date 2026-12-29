@@ -83,9 +83,12 @@ public class DocumentTextService {
         if ("ogg".equals(ext)) return "audio/ogg";
         if ("mp4".equals(ext)) return "video/mp4";
         if ("webm".equals(ext)) return "video/webm";
-        if ("doc".equals(ext) || "docx".equals(ext)) return "application/msword";
-        if ("xls".equals(ext) || "xlsx".equals(ext)) return "application/vnd.ms-excel";
-        if ("ppt".equals(ext) || "pptx".equals(ext)) return "application/vnd.ms-powerpoint";
+        if ("doc".equals(ext)) return "application/msword";
+        if ("docx".equals(ext)) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        if ("xls".equals(ext)) return "application/vnd.ms-excel";
+        if ("xlsx".equals(ext)) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        if ("ppt".equals(ext)) return "application/vnd.ms-powerpoint";
+        if ("pptx".equals(ext)) return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
         if ("zip".equals(ext)) return "application/zip";
         if ("rar".equals(ext)) return "application/vnd.rar";
         if ("7z".equals(ext)) return "application/x-7z-compressed";

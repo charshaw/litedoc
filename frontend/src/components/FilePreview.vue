@@ -1,11 +1,21 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { FileQuestion } from 'lucide-vue-next'
 import MarkdownView from './MarkdownView.vue'
+
+const DocxPreview = defineAsyncComponent(() => import('./DocxPreview.vue'))
+const PptxPreview = defineAsyncComponent(() => import('./PptxPreview.vue'))
 
 const props = defineProps({
   preview: { type: Object, default: null },
   loading: { type: Boolean, default: false },
+})
+const docxPreviewFailed = ref(false)
+const pptxPreviewFailed = ref(false)
+
+watch(() => props.preview, () => {
+  docxPreviewFailed.value = false
+  pptxPreviewFailed.value = false
 })
 
 const csvRows = computed(() => {
@@ -58,15 +68,23 @@ const csvRows = computed(() => {
     <audio v-else-if="preview && preview.kind === 'audio'" :src="preview.contentUrl" controls style="width: 100%" />
     <iframe v-else-if="preview && preview.kind === 'pdf'" class="preview-pdf" :src="preview.contentUrl" title="PDF 预览" />
     <template v-else-if="preview && preview.kind === 'docx'">
-      <template v-for="(block, index) in preview.blocks" :key="index">
-        <div v-if="block.type === 'paragraph' || block.type === 'heading'" class="docx-block" :class="{ heading: block.type === 'heading' }">{{ block.text }}</div>
-        <div v-else-if="block.type === 'table'" class="preview-table-wrap" style="margin-bottom: 14px">
-          <table class="preview-table">
-            <tr v-for="(row, r) in block.rows" :key="r">
-              <td v-for="(cell, c) in row" :key="c">{{ cell }}</td>
-            </tr>
-          </table>
-        </div>
+      <DocxPreview
+        v-if="preview.documentId && !docxPreviewFailed"
+        :document-id="preview.documentId"
+        :version-id="preview.versionId || ''"
+        @error="docxPreviewFailed = true"
+      />
+      <template v-else>
+        <template v-for="(block, index) in preview.blocks" :key="index">
+          <div v-if="block.type === 'paragraph' || block.type === 'heading'" class="docx-block" :class="{ heading: block.type === 'heading' }">{{ block.text }}</div>
+          <div v-else-if="block.type === 'table'" class="preview-table-wrap" style="margin-bottom: 14px">
+            <table class="preview-table">
+              <tr v-for="(row, r) in block.rows" :key="r">
+                <td v-for="(cell, c) in row" :key="c">{{ cell }}</td>
+              </tr>
+            </table>
+          </div>
+        </template>
       </template>
     </template>
     <template v-else-if="preview && preview.kind === 'xlsx'">
@@ -82,10 +100,18 @@ const csvRows = computed(() => {
       </div>
     </template>
     <template v-else-if="preview && preview.kind === 'pptx'">
-      <div v-for="slide in preview.slides" :key="slide.number" class="slide-card">
-        <h4>幻灯片 {{ slide.number }}</h4>
-        <p v-for="(text, i) in slide.texts" :key="i">{{ text }}</p>
-      </div>
+      <PptxPreview
+        v-if="preview.documentId && !pptxPreviewFailed"
+        :document-id="preview.documentId"
+        :version-id="preview.versionId || ''"
+        @error="pptxPreviewFailed = true"
+      />
+      <template v-else>
+        <div v-for="slide in preview.slides" :key="slide.number" class="slide-card">
+          <h4>幻灯片 {{ slide.number }}</h4>
+          <p v-for="(text, i) in slide.texts" :key="i">{{ text }}</p>
+        </div>
+      </template>
     </template>
     <div v-else-if="preview" class="empty-state">
       <div class="empty-icon"><FileQuestion /></div>

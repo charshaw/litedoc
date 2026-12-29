@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   LayoutDashboard, FolderKanban, Trash2, Users, ShieldCheck, ScrollText,
-  KeyRound, LogOut, Search, Menu, FileText, CheckCircle2, AlertCircle, Info, X, UserCog, PanelLeftClose
+  KeyRound, LogOut, Search, Menu, FileText, CheckCircle2, AlertCircle, Info, X, UserCog, PanelLeftClose, PanelLeftOpen
 } from 'lucide-vue-next'
 import { session } from './session'
 import { api } from './api'
@@ -16,6 +16,7 @@ const route = useRoute()
 const router = useRouter()
 const searchOpen = ref(false)
 const sidebarOpen = ref(false)
+const sidebarCollapsed = ref(readSidebarCollapsed())
 const profileOpen = ref(false)
 const profile = ref({ name: '', email: '', phone: '', oldPassword: '', newPassword: '' })
 const saving = ref(false)
@@ -23,6 +24,22 @@ const saving = ref(false)
 const isPublic = computed(() => Boolean(route.meta.public))
 const isAdmin = computed(() => session.user?.systemRole === 'ADMIN')
 const pageTitle = computed(() => route.meta.title || '文件管理')
+
+function readSidebarCollapsed() {
+  try {
+    return window.localStorage.getItem('litedoc.sidebar.collapsed') === '1'
+  } catch (_) {
+    return false
+  }
+}
+
+function toggleSidebarCollapsed() {
+  sidebarCollapsed.value = !sidebarCollapsed.value
+  sidebarOpen.value = false
+  try {
+    window.localStorage.setItem('litedoc.sidebar.collapsed', sidebarCollapsed.value ? '1' : '0')
+  } catch (_) {}
+}
 
 function openProfile() {
   profile.value = {
@@ -92,9 +109,9 @@ onBeforeUnmount(() => {
 <template>
   <RouterView v-if="isPublic" />
 
-  <div v-else class="app-shell">
+  <div v-else class="app-shell" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
     <div v-if="sidebarOpen" class="sidebar-backdrop" @click="sidebarOpen = false" />
-    <aside class="sidebar" :class="{ open: sidebarOpen }">
+    <aside class="sidebar" :class="{ open: sidebarOpen, collapsed: sidebarCollapsed }">
       <RouterLink class="brand" to="/dashboard" @click="sidebarOpen = false">
         <span class="brand-mark"><FileText :size="20" /></span>
         <span class="brand-title">LiteDoc</span>
@@ -102,24 +119,24 @@ onBeforeUnmount(() => {
 
       <div class="nav-section-label">工作空间</div>
       <nav class="nav-list">
-        <RouterLink class="nav-item" to="/dashboard" @click="sidebarOpen = false"><LayoutDashboard />工作台</RouterLink>
-        <RouterLink class="nav-item" to="/projects" @click="sidebarOpen = false"><FolderKanban />项目仓库</RouterLink>
-        <RouterLink class="nav-item" to="/trash" @click="sidebarOpen = false"><Trash2 />回收站</RouterLink>
+        <RouterLink class="nav-item" to="/dashboard" title="工作台" @click="sidebarOpen = false"><LayoutDashboard /><span class="nav-label">工作台</span></RouterLink>
+        <RouterLink class="nav-item" to="/projects" title="项目仓库" @click="sidebarOpen = false"><FolderKanban /><span class="nav-label">项目仓库</span></RouterLink>
+        <RouterLink class="nav-item" to="/trash" title="回收站" @click="sidebarOpen = false"><Trash2 /><span class="nav-label">回收站</span></RouterLink>
       </nav>
 
       <template v-if="isAdmin">
         <div class="nav-section-label">个人与开发</div>
         <nav class="nav-list">
-          <RouterLink class="nav-item" to="/settings/tokens" @click="sidebarOpen = false"><KeyRound />Git 访问令牌</RouterLink>
+          <RouterLink class="nav-item" to="/settings/tokens" title="Git 访问令牌" @click="sidebarOpen = false"><KeyRound /><span class="nav-label">Git 访问令牌</span></RouterLink>
         </nav>
       </template>
 
       <template v-if="isAdmin">
         <div class="nav-section-label">系统管理</div>
         <nav class="nav-list">
-          <RouterLink class="nav-item" to="/admin/users" @click="sidebarOpen = false"><Users />用户管理</RouterLink>
-          <RouterLink class="nav-item" to="/admin/roles" @click="sidebarOpen = false"><ShieldCheck />角色权限</RouterLink>
-          <RouterLink class="nav-item" to="/admin/audits" @click="sidebarOpen = false"><ScrollText />操作日志</RouterLink>
+          <RouterLink class="nav-item" to="/admin/users" title="用户管理" @click="sidebarOpen = false"><Users /><span class="nav-label">用户管理</span></RouterLink>
+          <RouterLink class="nav-item" to="/admin/roles" title="角色权限" @click="sidebarOpen = false"><ShieldCheck /><span class="nav-label">角色权限</span></RouterLink>
+          <RouterLink class="nav-item" to="/admin/audits" title="操作日志" @click="sidebarOpen = false"><ScrollText /><span class="nav-label">操作日志</span></RouterLink>
         </nav>
       </template>
 
@@ -138,6 +155,12 @@ onBeforeUnmount(() => {
     <div class="main-shell">
       <header class="topbar">
         <button class="mobile-menu" aria-label="打开导航" @click="sidebarOpen = true"><Menu :size="21" /></button>
+        <button class="sidebar-toggle desktop-sidebar-toggle"
+                :title="sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+                :aria-label="sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'"
+                @click="toggleSidebarCollapsed">
+          <PanelLeftOpen v-if="sidebarCollapsed" :size="19" /><PanelLeftClose v-else :size="19" />
+        </button>
         <span class="topbar-title">{{ pageTitle }}</span>
         <div class="topbar-spacer" />
         <button class="global-search-btn" @click="searchOpen = true">

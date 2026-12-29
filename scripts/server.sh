@@ -15,6 +15,18 @@ is_running() {
 
 build_if_needed() {
   if [[ "${SKIP_BUILD:-0}" != "1" && -f "$APP_HOME/pom.xml" ]]; then
+    if [[ -f "$APP_HOME/frontend/package.json" ]]; then
+      if ! command -v npm >/dev/null 2>&1; then
+        echo "[LiteDoc] 未找到 Node.js/npm，无法构建前端。" >&2
+        exit 1
+      fi
+      if [[ ! -d "$APP_HOME/frontend/node_modules" ]]; then
+        echo "[LiteDoc] 正在安装前端依赖..."
+        (cd "$APP_HOME/frontend" && npm ci)
+      fi
+      echo "[LiteDoc] 正在构建前端..."
+      (cd "$APP_HOME/frontend" && npm run build)
+    fi
     if ! command -v mvn >/dev/null 2>&1; then
       echo "[LiteDoc] 未找到 mvn，无法构建。可在本机打包后上传 JAR 与脚本并设置 SKIP_BUILD=1。" >&2
       exit 1

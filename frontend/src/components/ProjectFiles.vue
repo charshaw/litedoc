@@ -7,7 +7,7 @@ import {
 } from 'lucide-vue-next'
 import { api, query } from '../api'
 import { toast } from '../toast'
-import { fileMeta, formatBytes, formatDate } from '../utils'
+import { fileMeta, formatBytes, formatDate, editorKind } from '../utils'
 import FileDrawer from './FileDrawer.vue'
 import BaseModal from './BaseModal.vue'
 import FileDropModal from './FileDropModal.vue'
@@ -36,10 +36,14 @@ const dragActive = ref(false)
 const importing = ref(false)
 const uploadModalOpen = ref(false)
 const importModalOpen = ref(false)
+const createDocOpen = ref(false)
+const createDocSaving = ref(false)
+const createDocForm = ref({ name: '', extension: 'md', content: '' })
 const pendingUploads = ref([])
 const pendingImports = ref([])
 const selectedKeys = ref([])
 const openDocId = ref(null)
+const openDocTab = ref('preview')
 const exporting = ref(false)
 
 const folderOpen = ref(false)
@@ -235,6 +239,38 @@ async function performDeleteFolder(folder) {
 function openUploadModal() {
   pendingUploads.value = []
   uploadModalOpen.value = true
+}
+
+function openCreateDocument() {
+  createDocForm.value = { name: '', extension: 'md', content: '' }
+  createDocOpen.value = true
+}
+
+async function createTextDocument() {
+  const name = createDocForm.value.name.trim()
+  if (!name) {
+    toast.error('请输入文件名')
+    return
+  }
+  createDocSaving.value = true
+  try {
+    const created = await api(`/projects/${props.project.id}/documents/new`, {
+      method: 'POST',
+      body: {
+        folderId: folderId.value,
+        name,
+        extension: createDocForm.value.extension,
+        content: createDocForm.value.content,
+      },
+    })
+    createDocOpen.value = false
+    toast.success(`已新建 ${created.fileName}，并生成 Git 提交 ${created.gitCommitShort || ''}`)
+    await reloadAll()
+  } catch (error) {
+    toast.error(error.message)
+  } finally {
+    createDocSaving.value = false
+  }
 }
 
 function openImportModal() {
@@ -433,9 +469,16 @@ function openLink(doc) {
   }
 }
 
-function openDocument(doc) {
+function openDocument(doc, tab = 'preview') {
   if (doc.extension === 'lnk') openLink(doc)
-  else openDocId.value = doc.id
+  else {
+    openDocTab.value = tab
+    openDocId.value = doc.id
+  }
+}
+
+function openEditDocument(doc) {
+  openDocument(doc, 'editor')
 }
 
 function openCreateLink() {
@@ -527,11 +570,13 @@ function onDrawerChanged() {
 
 function onDrawerDeleted() {
   openDocId.value = null
+  openDocTab.value = 'preview'
   reloadAll()
 }
 
 function closeDrawer() {
   openDocId.value = null
+  openDocTab.value = 'preview'
   router.replace({ query: {} })
 }
 
@@ -608,6 +653,7 @@ onMounted(async () => {
           <option value="name">按名称</option>
           <option value="size">按大小</option>
         </select>
+        <button v-if="canUpload" class="btn btn-sm" @click="openCreateDocument"><FileText :size="14" />新建文档</button>
         <button v-if="canUpload" class="btn btn-sm" @click="openCreateLink"><Link2 :size="14" />新建链接</button>
         <button v-if="canUpload" class="btn btn-sm" @click="openImportModal"><FolderInput :size="14" />导入 ZIP</button>
         <button v-if="canUpload" class="btn btn-primary btn-sm" @click="openUploadModal"><UploadCloud :size="14" />上传文件</button>
@@ -680,7 +726,8 @@ onMounted(async () => {
                     </template>
                     <template v-else>
                       <button v-if="project.permissions?.includes('file:download')" class="icon-btn" title="下载" @click="download(doc)"><Download /></button>
-                      <button class="icon-btn" title="查看" @click="openDocId = doc.id"><Eye /></button>
+                      <button v-if="canUpdate && editorKind(doc.extension)" class="icon-btn" title="编辑" @click.stop="openEditDocument(doc)"><Pencil /></button>
+                      <button class="icon-btn" title="预览" @click.stop="openDocument(doc)"><Eye /></button>
                     </template>
                   </div>
                 </td>
@@ -698,7 +745,7 @@ onMounted(async () => {
       </template>
     </section>
 
-    <FileDrawer v-if="openDocId" :document-id="openDocId" :project="project" @close="closeDrawer" @changed="onDrawerChanged" @deleted="onDrawerDeleted" />
+    <FileDrawer v-if="openDocId" :document-id="openDocId" :project="project" :initial-tab="openDocTab" @close="closeDrawer" @changed="onDrawerChanged" @deleted="onDrawerDeleted" />
 
     <BaseModal v-if="folderOpen" :title="folderForm.id ? '编辑目录' : '新建目录'" @close="folderOpen = false">
       <div class="form-grid">
@@ -737,6 +784,32 @@ onMounted(async () => {
       <template #footer>
         <button class="btn" @click="linkOpen = false">取消</button>
         <button class="btn btn-primary" :disabled="linkSaving" @click="saveLink">{{ linkSaving ? '保存中…' : (linkMode === 'create' ? '创建链接' : '保存链接') }}</button>
+      </template>
+    </BaseModal>
+
+    <BaseModal v-if="createDocOpen" title="新建文档" @close="createDocOpen = false">
+      <div class="form-grid">
+        <div class="field">
+          <label>文件名</label>
+          <input v-model="createDocForm.name" class="input" maxlength="180" placeholder="例如：产品说明" @keyup.enter="createTextDocument" />
+        </div>
+        <div class="field">
+          <label>文档类型</label>
+          <select v-model="createDocForm.extension" class="select">
+            <option value="txt">TXT 纯文本 (.txt)</option>
+            <option value="md">Markdown (.md)</option>
+            <option value="json">JSON (.json)</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label>初始内容（可选）</label>
+          <textarea v-model="createDocForm.content" class="textarea" style="min-height: 150px" placeholder="可以留空，创建后再编辑" />
+        </div>
+      </div>
+      <div class="card-sub" style="margin-top: 10px">创建位置：“{{ currentLocationLabel }}”。扩展名将自动设置为 .{{ createDocForm.extension }}，创建后会显示在当前列表中。</div>
+      <template #footer>
+        <button class="btn" @click="createDocOpen = false">取消</button>
+        <button class="btn btn-primary" :disabled="createDocSaving" @click="createTextDocument">{{ createDocSaving ? '创建中…' : '创建文档' }}</button>
       </template>
     </BaseModal>
 

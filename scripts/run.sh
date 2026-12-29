@@ -14,7 +14,24 @@ if [[ "${LITEDOC_BACKGROUND:-0}" != "1" && -f "$PID_FILE" ]]; then
   fi
 fi
 
+build_frontend() {
+  if [[ ! -f "$APP_HOME/frontend/package.json" ]]; then
+    return 0
+  fi
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "[LiteDoc] 未找到 Node.js/npm。从源码构建需要安装 Node.js，或设置 SKIP_BUILD=1 使用预构建 JAR。" >&2
+    exit 1
+  fi
+  if [[ ! -d "$APP_HOME/frontend/node_modules" ]]; then
+    echo "[LiteDoc] 正在安装前端依赖..."
+    (cd "$APP_HOME/frontend" && npm ci)
+  fi
+  echo "[LiteDoc] 正在构建前端..."
+  (cd "$APP_HOME/frontend" && npm run build)
+}
+
 if [[ "${SKIP_BUILD:-0}" != "1" && -f "$APP_HOME/pom.xml" ]]; then
+  build_frontend
   if ! command -v mvn >/dev/null 2>&1; then
     echo "[LiteDoc] 未找到 mvn。请安装 Maven，或设置 SKIP_BUILD=1 并使用已构建的 JAR。" >&2
     exit 1

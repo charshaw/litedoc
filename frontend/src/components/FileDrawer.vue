@@ -1,12 +1,15 @@
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import {
-  X, Download, History, Info, Eye, UploadCloud, RotateCcw, Share2, Pencil, Trash2, Copy, FolderInput, CheckCircle2
+  X, Download, History, Info, Eye, UploadCloud, RotateCcw, Share2, Pencil, Trash2, Copy, FolderInput, CheckCircle2,
+  Maximize2, Minimize2,
 } from 'lucide-vue-next'
 import { api, query, copyText } from '../api'
 import { toast } from '../toast'
 import { fileMeta, formatBytes, formatDate } from '../utils'
+import { editorKind } from '../utils'
 import FilePreview from './FilePreview.vue'
+import DocumentEditor from './DocumentEditor.vue'
 import BaseModal from './BaseModal.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
@@ -14,15 +17,19 @@ import { useConfirm } from '../confirm'
 const props = defineProps({
   documentId: { type: String, required: true },
   project: { type: Object, required: true },
+  initialTab: { type: String, default: 'preview' },
 })
 const emit = defineEmits(['close', 'changed', 'deleted'])
 
 const doc = ref(null)
+const drawerRef = ref(null)
 const versions = ref([])
 const preview = ref(null)
 const loading = ref(true)
 const previewLoading = ref(true)
-const tab = ref('preview')
+const tab = ref(props.initialTab)
+const fullscreen = ref(false)
+const editorDirty = ref(false)
 const fileInput = ref(null)
 const uploading = ref(false)
 const newNote = ref('')
@@ -38,6 +45,9 @@ const saving = ref(false)
 const { confirmState, confirming, ask, confirm, cancel } = useConfirm()
 
 const meta = computed(() => fileMeta(doc.value?.extension))
+const canEditDocument = computed(() => Boolean(
+  doc.value && props.project.permissions?.includes('file:update') && editorKind(doc.value.extension),
+))
 const shareUrl = computed(() => createdShare.value ? `${window.location.origin}${createdShare.value.shareUrl}` : '')
 
 async function load() {
@@ -60,6 +70,108 @@ async function load() {
   } finally {
     loading.value = false
     previewLoading.value = false
+  }
+}
+
+function openTab(nextTab) {
+  if (nextTab === tab.value) return
+  if (tab.value === 'editor' && editorDirty.value) {
+    ask({
+      title: '放弃未保存的编辑？',
+      message: '当前编辑内容尚未保存为新版本。',
+      detail: '离开编辑后，本次未保存的修改将丢失。',
+      confirmText: '放弃修改',
+      tone: 'danger',
+      action: () => {
+        editorDirty.value = false
+        tab.value = nextTab
+      },
+    })
+    return
+  }
+  tab.value = nextTab
+}
+
+function requestClose() {
+  if (tab.value === 'editor' && editorDirty.value) {
+    ask({
+      title: '关闭前放弃未保存的编辑？',
+      message: '当前编辑内容尚未保存为新版本。',
+      detail: '关闭文件面板后，本次未保存的修改将丢失。',
+      confirmText: '放弃并关闭',
+      tone: 'danger',
+      action: () => {
+        editorDirty.value = false
+        exitFullscreen()
+        emit('close')
+      },
+    })
+    return
+  }
+  exitFullscreen()
+  emit('close')
+}
+
+function toggleFullscreen() {
+  if (fullscreen.value) {
+    exitFullscreen()
+    return
+  }
+  fullscreen.value = true
+  notifyFullscreenLayout()
+  const element = drawerRef.value
+  if (element?.requestFullscreen && document.fullscreenEnabled) {
+    element.requestFullscreen()
+      .then(notifyFullscreenLayout)
+      .catch(() => {
+        // Fall back to the viewport-sized drawer when native fullscreen is unavailable.
+      })
+  }
+}
+
+function exitFullscreen() {
+  fullscreen.value = false
+  notifyFullscreenLayout()
+  if (document.fullscreenElement === drawerRef.value && document.exitFullscreen) {
+    document.exitFullscreen().then(notifyFullscreenLayout).catch(() => {})
+  }
+}
+
+function handleFullscreenChange() {
+  if (!document.fullscreenElement && fullscreen.value) {
+    fullscreen.value = false
+  }
+  notifyFullscreenLayout()
+}
+
+function notifyFullscreenLayout() {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent('litedoc:fullscreen-change', {
+        detail: { fullscreen: fullscreen.value },
+      }))
+    })
+  })
+}
+
+function handleWindowKeydown(event) {
+  if (event.key === 'Escape' && fullscreen.value && !confirmState.value) {
+    exitFullscreen()
+  }
+}
+
+async function onEditorSaved(updatedDoc) {
+  doc.value = updatedDoc
+  emit('changed')
+  try {
+    const [vers, prev] = await Promise.all([
+      api(`/documents/${props.documentId}/versions`),
+      api(`/documents/${props.documentId}/preview`).catch(() => null),
+    ])
+    versions.value = vers || []
+    preview.value = prev
+  } catch (error) {
+    toast.error(error.message)
   }
 }
 
@@ -205,14 +317,30 @@ async function copy(value) {
   }
 }
 
-watch(() => props.documentId, load)
-onMounted(load)
+watch(() => props.documentId, () => {
+  tab.value = props.initialTab
+  exitFullscreen()
+  editorDirty.value = false
+  load()
+})
+onMounted(() => {
+  load()
+  window.addEventListener('keydown', handleWindowKeydown)
+  document.addEventListener('fullscreenchange', handleFullscreenChange)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleWindowKeydown)
+  document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  if (document.fullscreenElement === drawerRef.value && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {})
+  }
+})
 </script>
 
 <template>
   <Teleport to="body">
-    <div class="drawer-mask" @click="emit('close')" />
-    <aside class="drawer">
+    <div class="drawer-mask" @click="requestClose" />
+    <aside ref="drawerRef" class="drawer drawer-wide" :class="{ 'drawer-fullscreen': fullscreen }">
       <div v-if="loading || !doc" class="loading-box" style="height: 100%"><span class="spinner" /><span>正在加载文件…</span></div>
       <template v-else>
         <header class="drawer-head">
@@ -221,18 +349,32 @@ onMounted(load)
             <h2 class="drawer-title">{{ doc.name }}</h2>
             <div class="drawer-sub">{{ doc.path }} · v{{ doc.currentVersionNo }} · {{ formatBytes(doc.sizeBytes) }}</div>
           </div>
+          <button class="icon-btn" :title="fullscreen ? '退出全屏' : '全屏'" @click="toggleFullscreen">
+            <Minimize2 v-if="fullscreen" /><Maximize2 v-else />
+          </button>
           <button v-if="project.permissions?.includes('file:download')" class="btn btn-sm" @click="download()"><Download :size="14" />下载</button>
           <button v-if="project.permissions?.includes('share:manage')" class="btn btn-sm" @click="openShare"><Share2 :size="14" />分享</button>
-          <button class="icon-btn" @click="emit('close')"><X /></button>
+          <button class="icon-btn" @click="requestClose"><X /></button>
         </header>
         <div class="drawer-tabs">
-          <button class="drawer-tab" :class="{ active: tab === 'preview' }" @click="tab = 'preview'"><Eye :size="14" style="vertical-align: -2px" /> 预览</button>
-          <button class="drawer-tab" :class="{ active: tab === 'versions' }" @click="tab = 'versions'"><History :size="14" style="vertical-align: -2px" /> 版本 ({{ versions.length }})</button>
-          <button class="drawer-tab" :class="{ active: tab === 'info' }" @click="tab = 'info'"><Info :size="14" style="vertical-align: -2px" /> 信息</button>
+          <button class="drawer-tab" :class="{ active: tab === 'preview' }" @click="openTab('preview')"><Eye :size="14" style="vertical-align: -2px" /> 预览</button>
+          <button v-if="canEditDocument" class="drawer-tab" :class="{ active: tab === 'editor' }" @click="openTab('editor')"><Pencil :size="14" style="vertical-align: -2px" /> 编辑</button>
+          <button class="drawer-tab" :class="{ active: tab === 'versions' }" @click="openTab('versions')"><History :size="14" style="vertical-align: -2px" /> 版本 ({{ versions.length }})</button>
+          <button class="drawer-tab" :class="{ active: tab === 'info' }" @click="openTab('info')"><Info :size="14" style="vertical-align: -2px" /> 信息</button>
         </div>
-        <div class="drawer-body">
+        <div class="drawer-body" :class="{ 'drawer-body-editor': tab === 'editor' }">
           <template v-if="tab === 'preview'">
             <FilePreview :preview="preview" :loading="previewLoading" />
+          </template>
+
+          <template v-else-if="tab === 'editor'">
+            <DocumentEditor
+              :document-id="documentId"
+              :doc="doc"
+              :fullscreen="fullscreen"
+              @saved="onEditorSaved"
+              @dirty-change="editorDirty = $event"
+            />
           </template>
 
           <template v-else-if="tab === 'versions'">
@@ -289,6 +431,9 @@ onMounted(load)
           </template>
         </div>
       </template>
+      <button v-if="fullscreen" class="fullscreen-exit-btn" title="退出全屏" @click="exitFullscreen">
+        <Minimize2 :size="15" /><span>退出全屏</span>
+      </button>
     </aside>
 
     <BaseModal v-if="editOpen" title="编辑文件信息" @close="editOpen = false">

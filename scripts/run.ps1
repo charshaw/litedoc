@@ -6,8 +6,32 @@ $ErrorActionPreference = "Stop"
 $AppHome = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location -LiteralPath $AppHome
 
+function Build-Frontend {
+    $frontendDir = Join-Path $AppHome "frontend"
+    if (-not (Test-Path -LiteralPath (Join-Path $frontendDir "package.json"))) { return }
+    $npm = Get-Command "npm.cmd" -ErrorAction SilentlyContinue
+    if (-not $npm) { $npm = Get-Command "npm" -ErrorAction SilentlyContinue }
+    if (-not $npm) {
+        throw "未找到 Node.js/npm。从源码构建需要安装 Node.js，或使用预构建 JAR 并设置 -NoBuild。"
+    }
+    Push-Location -LiteralPath $frontendDir
+    try {
+        if (-not (Test-Path -LiteralPath (Join-Path $frontendDir "node_modules"))) {
+            Write-Host "[LiteDoc] 正在安装前端依赖..."
+            & $npm.Source ci
+            if ($LASTEXITCODE -ne 0) { throw "前端依赖安装失败" }
+        }
+        Write-Host "[LiteDoc] 正在构建前端..."
+        & $npm.Source run build
+        if ($LASTEXITCODE -ne 0) { throw "前端构建失败" }
+    } finally {
+        Pop-Location
+    }
+}
+
 $shouldBuild = -not $NoBuild -and $env:SKIP_BUILD -ne "1" -and (Test-Path -LiteralPath (Join-Path $AppHome "pom.xml"))
 if ($shouldBuild) {
+    Build-Frontend
     $mvn = Get-Command "mvn.cmd" -ErrorAction SilentlyContinue
     if (-not $mvn) { $mvn = Get-Command "mvn" -ErrorAction SilentlyContinue }
     if (-not $mvn) {

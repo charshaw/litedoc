@@ -28,6 +28,37 @@ export async function api(path, options = {}) {
   return payload && Object.prototype.hasOwnProperty.call(payload, 'data') ? payload.data : payload
 }
 
+export async function apiBlob(path, options = {}) {
+  const method = options.method || 'GET'
+  const headers = { ...(options.headers || {}) }
+  let response
+  try {
+    response = await fetch(`/sd/api${path}`, {
+      method,
+      headers,
+      body: options.body,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    })
+  } catch (error) {
+    throw new Error('无法连接服务器，请确认服务已启动')
+  }
+  if (!response.ok) {
+    if (response.status === 401 && !path.startsWith('/public/')) {
+      window.dispatchEvent(new CustomEvent('litedoc:unauthorized'))
+    }
+    const contentType = response.headers.get('content-type') || ''
+    let payload = null
+    try {
+      payload = contentType.includes('application/json') ? await response.json() : null
+    } catch (_) {
+      payload = null
+    }
+    throw new Error((payload && payload.message) || `请求失败 (${response.status})`)
+  }
+  return response.blob()
+}
+
 export function query(params) {
   const search = new URLSearchParams()
   Object.entries(params || {}).forEach(([key, value]) => {

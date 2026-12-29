@@ -60,6 +60,36 @@ export function fileMeta(extension) {
   return FILE_TYPES[ext] || { label: ext ? ext.slice(0, 4).toUpperCase() : 'FILE', color: '#64748b', bg: '#eef1f5' }
 }
 
+const WORD_EDIT_EXTENSIONS = new Set(['docx'])
+const SPREADSHEET_EDIT_EXTENSIONS = new Set(['xlsx'])
+const MARKDOWN_EDIT_EXTENSIONS = new Set(['md', 'markdown'])
+const TEXT_EDIT_EXTENSIONS = new Set([
+  'txt', 'json', 'xml', 'yml', 'yaml', 'csv', 'tsv', 'log', 'ini', 'conf',
+  'html', 'htm', 'css', 'scss', 'js', 'mjs', 'cjs', 'ts', 'vue', 'jsx', 'tsx',
+  'java', 'kt', 'py', 'go', 'rs', 'c', 'h', 'cpp', 'hpp', 'cs', 'php', 'rb',
+  'sql', 'properties', 'toml',
+])
+
+export function editorKind(extension) {
+  const ext = String(extension || '').toLowerCase()
+  if (WORD_EDIT_EXTENSIONS.has(ext)) return 'word'
+  if (SPREADSHEET_EDIT_EXTENSIONS.has(ext)) return 'spreadsheet'
+  if (MARKDOWN_EDIT_EXTENSIONS.has(ext)) return 'markdown'
+  if (TEXT_EDIT_EXTENSIONS.has(ext)) return 'text'
+  return ''
+}
+
+export function editorTypeLabel(extension) {
+  const ext = String(extension || '').toLowerCase()
+  const kind = editorKind(ext)
+  if (kind === 'word') return 'Word'
+  if (kind === 'spreadsheet') return 'Excel'
+  if (kind === 'markdown') return 'Markdown'
+  if (ext === 'json') return 'JSON'
+  if (ext === 'txt') return '纯文本'
+  return ext ? ext.toUpperCase() : '文本'
+}
+
 export function initials(name) {
   const value = String(name || '?').trim()
   if (!value) return '?'
