@@ -253,6 +253,15 @@ public class ProjectController {
                 folderId, uploadFiles, description, tags, note));
     }
 
+    @PostMapping("/projects/{id}/documents/new")
+    public ApiResponse<Map<String, Object>> createTextDocument(@PathVariable String id,
+                                                               @RequestBody Map<String, Object> body) {
+        return ApiResponse.ok("文档已创建并提交到 Git 仓库",
+                files.createTextDocument(id, SecurityUtils.current(), WebUtils.str(body, "folderId"),
+                        WebUtils.required(body, "name", "请输入文件名"),
+                        WebUtils.str(body, "extension"), WebUtils.str(body, "content")));
+    }
+
     @PostMapping("/projects/{id}/import-zip")
     public ApiResponse<Map<String, Object>> importZip(@PathVariable String id,
                                                       @RequestParam("file") MultipartFile file,

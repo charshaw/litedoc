@@ -28,6 +28,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
@@ -577,6 +578,46 @@ public class FileTreeService {
     @Transactional
     public List<Map<String, Object>> upload(String projectId, AuthUser actor, String folderId,
                                              MultipartFile[] files, String description, String tags, String note) {
+        return uploadFiles(projectId, actor, folderId, files, description, tags, note, false);
+    }
+
+    @Transactional
+    public Map<String, Object> createTextDocument(String projectId, AuthUser actor, String folderId,
+                                                  String rawName, String rawExtension, String content) {
+        ProjectService.ProjectAccess access = projects.requirePermission(projectId, actor, "file:upload");
+        String ext = rawExtension == null ? "" : rawExtension.trim().toLowerCase(Locale.ROOT);
+        if (!"txt".equals(ext) && !"md".equals(ext) && !"json".equals(ext)) {
+            throw ApiException.badRequest("新建文档仅支持 txt、md、json 类型");
+        }
+        String baseName = FileNames.cleanFileName(rawName);
+        String suffix = "." + ext;
+        if (baseName.toLowerCase(Locale.ROOT).endsWith(suffix)) {
+            baseName = baseName.substring(0, baseName.length() - suffix.length()).trim();
+        }
+        if (baseName.isEmpty()) throw ApiException.badRequest("请输入文件名");
+        String fileName = FileNames.cleanFileName(baseName + suffix);
+        FileNames.validateUpload(fileName);
+        String bytesText = content == null ? "" : content;
+        byte[] bytes = bytesText.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > properties.getUploadMaxBytes()) {
+            throw ApiException.badRequest("初始内容不能超过 50MB");
+        }
+        Map<String, Object> folder = requireFolder(projectId, normalizeRoot(folderId), false);
+        String folderPath = folder == null ? "" : String.valueOf(folder.get("path"));
+        String path = FileNames.joinPath(folderPath, fileName);
+        Long existing = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sd_doc_file WHERE project_id=? AND path=? AND del_flag=0",
+                Long.class, projectId, path);
+        if (existing != null && existing > 0) throw ApiException.conflict("同名文件已存在：" + fileName);
+        List<Map<String, Object>> created = uploadFiles(projectId, actor, folderId,
+                new MultipartFile[]{new BytesMultipartFile(fileName, bytes)}, null, null,
+                "新建《" + fileName + "》", true);
+        return created.get(0);
+    }
+
+    private List<Map<String, Object>> uploadFiles(String projectId, AuthUser actor, String folderId,
+                                                  MultipartFile[] files, String description, String tags,
+                                                  String note, boolean allowEmpty) {
         ProjectService.ProjectAccess access = projects.requirePermission(projectId, actor, "file:upload");
         if (files == null || files.length == 0) {
             throw ApiException.badRequest("请选择要上传的文件");
@@ -588,7 +629,7 @@ public class FileTreeService {
         Map<String, String> originalNames = new LinkedHashMap<String, String>();
         Map<String, Map<String, Object>> existingByPath = new LinkedHashMap<String, Map<String, Object>>();
         for (MultipartFile file : files) {
-            if (file == null || file.isEmpty()) {
+            if (file == null || (!allowEmpty && file.isEmpty())) {
                 throw ApiException.badRequest("不能上传空文件");
             }
             if (file.getSize() > properties.getUploadMaxBytes()) {
@@ -745,46 +786,48 @@ public class FileTreeService {
 
     @Transactional
     public Map<String, Object> newVersion(String documentId, AuthUser actor, MultipartFile file, String note) {
-        Map<String, Object> doc = requireDocument(documentId, false);
-        String projectId = String.valueOf(doc.get("project_id"));
-        ProjectService.ProjectAccess access = projects.requirePermission(projectId, actor, "file:update");
-        if (file == null || file.isEmpty()) throw ApiException.badRequest("请选择新版本文件");
-        if (file.getSize() > properties.getUploadMaxBytes()) throw ApiException.badRequest("单个文件不能超过 50MB");
-        byte[] bytes = bytes(file);
-        String path = String.valueOf(doc.get("path"));
-        int nextNo = ((Number) doc.get("current_version_no")).intValue() + 1;
-        String message = note == null || note.trim().isEmpty()
-                ? "docs: 更新《" + doc.get("file_name") + "》到 v" + nextNo
-                : "docs: " + note.trim() + "（v" + nextNo + "）";
-        String oldHead = accessHead(access);
-        String newCommit = git.commitChanges(access.repoKey, access.defaultBranch,
-                Collections.singletonMap(path, bytes), Collections.<String>emptySet(),
-                Collections.<String>emptySet(), actor, message);
-        try {
-            String ext = FileNames.extension(String.valueOf(doc.get("file_name")));
-            String mime = textService.mimeType(String.valueOf(doc.get("file_name")), ext);
-            String sha = Hashes.sha256Hex(bytes);
-            GitRepositoryService.GitBlob blob = git.readFile(access.repoKey, newCommit, path);
-            String extracted = textService.extractText(ext, bytes);
-            Timestamp now = now();
-            jdbc.update("INSERT INTO sd_doc_file_version(id,project_id,file_id,path,version_no,git_commit,git_blob_id," +
-                            "file_name,size_bytes,mime_type,checksum_sha256,note,create_by,create_date,update_by,update_date,del_flag) " +
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
-                    Ids.newId(), projectId, documentId, path, nextNo, newCommit, blob.blobId, doc.get("file_name"),
-                    (long) bytes.length, mime, sha, clean(note, 240), actor.getId(), now, actor.getId(), now);
-            jdbc.update("UPDATE sd_doc_file SET size_bytes=?,checksum_sha256=?,git_commit=?,git_blob_id=?," +
-                            "current_version_no=?,mime_type=?,extracted_text=?,update_by=?,update_date=? WHERE id=?",
-                    (long) bytes.length, sha, newCommit, blob.blobId, nextNo, mime, extracted,
-                    actor.getId(), now, documentId);
-        } catch (RuntimeException ex) {
-            git.rollbackBranch(access.repoKey, access.defaultBranch, newCommit, oldHead);
-            throw ex;
+        synchronized (git) {
+            Map<String, Object> doc = requireDocument(documentId, false);
+            String projectId = String.valueOf(doc.get("project_id"));
+            ProjectService.ProjectAccess access = projects.requirePermission(projectId, actor, "file:update");
+            if (file == null || file.isEmpty()) throw ApiException.badRequest("请选择新版本文件");
+            if (file.getSize() > properties.getUploadMaxBytes()) throw ApiException.badRequest("单个文件不能超过 50MB");
+            byte[] bytes = bytes(file);
+            String path = String.valueOf(doc.get("path"));
+            int nextNo = ((Number) doc.get("current_version_no")).intValue() + 1;
+            String message = note == null || note.trim().isEmpty()
+                    ? "docs: 更新《" + doc.get("file_name") + "》到 v" + nextNo
+                    : "docs: " + note.trim() + "（v" + nextNo + "）";
+            String oldHead = accessHead(access);
+            String newCommit = git.commitChanges(access.repoKey, access.defaultBranch,
+                    Collections.singletonMap(path, bytes), Collections.<String>emptySet(),
+                    Collections.<String>emptySet(), actor, message);
+            try {
+                String ext = FileNames.extension(String.valueOf(doc.get("file_name")));
+                String mime = textService.mimeType(String.valueOf(doc.get("file_name")), ext);
+                String sha = Hashes.sha256Hex(bytes);
+                GitRepositoryService.GitBlob blob = git.readFile(access.repoKey, newCommit, path);
+                String extracted = textService.extractText(ext, bytes);
+                Timestamp now = now();
+                jdbc.update("INSERT INTO sd_doc_file_version(id,project_id,file_id,path,version_no,git_commit,git_blob_id," +
+                                "file_name,size_bytes,mime_type,checksum_sha256,note,create_by,create_date,update_by,update_date,del_flag) " +
+                                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                        Ids.newId(), projectId, documentId, path, nextNo, newCommit, blob.blobId, doc.get("file_name"),
+                        (long) bytes.length, mime, sha, clean(note, 240), actor.getId(), now, actor.getId(), now);
+                jdbc.update("UPDATE sd_doc_file SET size_bytes=?,checksum_sha256=?,git_commit=?,git_blob_id=?," +
+                                "current_version_no=?,mime_type=?,extracted_text=?,update_by=?,update_date=? WHERE id=?",
+                        (long) bytes.length, sha, newCommit, blob.blobId, nextNo, mime, extracted,
+                        actor.getId(), now, documentId);
+            } catch (RuntimeException ex) {
+                git.rollbackBranch(access.repoKey, access.defaultBranch, newCommit, oldHead);
+                throw ex;
+            }
+            refreshHead(projectId, access);
+            latestFiles.apply(access.repoKey, Collections.singletonMap(path, bytes),
+                    Collections.<String>emptySet(), Collections.<String>emptySet());
+            audit.log(actor, "VERSION_UPLOAD", projectId, "FILE", documentId, "上传新版本 v" + nextNo + "：" + path, null, null);
+            return documentView(documentRow(documentId, false));
         }
-        refreshHead(projectId, access);
-        latestFiles.apply(access.repoKey, Collections.singletonMap(path, bytes),
-                Collections.<String>emptySet(), Collections.<String>emptySet());
-        audit.log(actor, "VERSION_UPLOAD", projectId, "FILE", documentId, "上传新版本 v" + nextNo + "：" + path, null, null);
-        return documentView(documentRow(documentId, false));
     }
 
     public List<Map<String, Object>> versions(String documentId, AuthUser actor) {
@@ -801,47 +844,49 @@ public class FileTreeService {
 
     @Transactional
     public Map<String, Object> restoreVersion(String documentId, String versionId, AuthUser actor) {
-        Map<String, Object> doc = requireDocument(documentId, false);
-        String projectId = String.valueOf(doc.get("project_id"));
-        ProjectService.ProjectAccess access = projects.requirePermission(projectId, actor, "file:restore");
-        List<Map<String, Object>> versionRows = jdbc.queryForList(
-                "SELECT * FROM sd_doc_file_version WHERE id=? AND file_id=? AND del_flag=0", versionId, documentId);
-        if (versionRows.isEmpty()) throw ApiException.notFound("历史版本不存在");
-        Map<String, Object> version = versionRows.get(0);
-        int versionNo = ((Number) version.get("version_no")).intValue();
-        byte[] bytes = git.readFile(access.repoKey, String.valueOf(version.get("git_commit")),
-                String.valueOf(version.get("path"))).bytes;
-        String currentPath = String.valueOf(doc.get("path"));
-        String oldHead = accessHead(access);
-        String message = "restore: 恢复《" + doc.get("file_name") + "》至 v" + versionNo;
-        String newCommit = git.commitChanges(access.repoKey, access.defaultBranch,
-                Collections.singletonMap(currentPath, bytes), Collections.<String>emptySet(),
-                Collections.<String>emptySet(), actor, message);
-        int nextNo = ((Number) doc.get("current_version_no")).intValue() + 1;
-        try {
-            String sha = Hashes.sha256Hex(bytes);
-            GitRepositoryService.GitBlob blob = git.readFile(access.repoKey, newCommit, currentPath);
-            String ext = String.valueOf(doc.get("extension"));
-            String extracted = textService.extractText(ext, bytes);
-            Timestamp now = now();
-            jdbc.update("INSERT INTO sd_doc_file_version(id,project_id,file_id,path,version_no,git_commit,git_blob_id," +
-                            "file_name,size_bytes,mime_type,checksum_sha256,note,create_by,create_date,update_by,update_date,del_flag) " +
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
-                    Ids.newId(), projectId, documentId, currentPath, nextNo, newCommit, blob.blobId, doc.get("file_name"),
-                    (long) bytes.length, doc.get("mime_type"), sha, "恢复自 v" + versionNo, actor.getId(), now, actor.getId(), now);
-            jdbc.update("UPDATE sd_doc_file SET size_bytes=?,checksum_sha256=?,git_commit=?,git_blob_id=?," +
-                            "current_version_no=?,extracted_text=?,update_by=?,update_date=? WHERE id=?",
-                    (long) bytes.length, sha, newCommit, blob.blobId, nextNo, extracted, actor.getId(), now, documentId);
-        } catch (RuntimeException ex) {
-            git.rollbackBranch(access.repoKey, access.defaultBranch, newCommit, oldHead);
-            throw ex;
+        synchronized (git) {
+            Map<String, Object> doc = requireDocument(documentId, false);
+            String projectId = String.valueOf(doc.get("project_id"));
+            ProjectService.ProjectAccess access = projects.requirePermission(projectId, actor, "file:restore");
+            List<Map<String, Object>> versionRows = jdbc.queryForList(
+                    "SELECT * FROM sd_doc_file_version WHERE id=? AND file_id=? AND del_flag=0", versionId, documentId);
+            if (versionRows.isEmpty()) throw ApiException.notFound("历史版本不存在");
+            Map<String, Object> version = versionRows.get(0);
+            int versionNo = ((Number) version.get("version_no")).intValue();
+            byte[] bytes = git.readFile(access.repoKey, String.valueOf(version.get("git_commit")),
+                    String.valueOf(version.get("path"))).bytes;
+            String currentPath = String.valueOf(doc.get("path"));
+            String oldHead = accessHead(access);
+            String message = "restore: 恢复《" + doc.get("file_name") + "》至 v" + versionNo;
+            String newCommit = git.commitChanges(access.repoKey, access.defaultBranch,
+                    Collections.singletonMap(currentPath, bytes), Collections.<String>emptySet(),
+                    Collections.<String>emptySet(), actor, message);
+            int nextNo = ((Number) doc.get("current_version_no")).intValue() + 1;
+            try {
+                String sha = Hashes.sha256Hex(bytes);
+                GitRepositoryService.GitBlob blob = git.readFile(access.repoKey, newCommit, currentPath);
+                String ext = String.valueOf(doc.get("extension"));
+                String extracted = textService.extractText(ext, bytes);
+                Timestamp now = now();
+                jdbc.update("INSERT INTO sd_doc_file_version(id,project_id,file_id,path,version_no,git_commit,git_blob_id," +
+                                "file_name,size_bytes,mime_type,checksum_sha256,note,create_by,create_date,update_by,update_date,del_flag) " +
+                                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                        Ids.newId(), projectId, documentId, currentPath, nextNo, newCommit, blob.blobId, doc.get("file_name"),
+                        (long) bytes.length, doc.get("mime_type"), sha, "恢复自 v" + versionNo, actor.getId(), now, actor.getId(), now);
+                jdbc.update("UPDATE sd_doc_file SET size_bytes=?,checksum_sha256=?,git_commit=?,git_blob_id=?," +
+                                "current_version_no=?,extracted_text=?,update_by=?,update_date=? WHERE id=?",
+                        (long) bytes.length, sha, newCommit, blob.blobId, nextNo, extracted, actor.getId(), now, documentId);
+            } catch (RuntimeException ex) {
+                git.rollbackBranch(access.repoKey, access.defaultBranch, newCommit, oldHead);
+                throw ex;
+            }
+            refreshHead(projectId, access);
+            latestFiles.apply(access.repoKey, Collections.singletonMap(currentPath, bytes),
+                    Collections.<String>emptySet(), Collections.<String>emptySet());
+            audit.log(actor, "VERSION_RESTORE", projectId, "FILE", documentId,
+                    "恢复文档到 v" + versionNo + "，生成 v" + nextNo, null, null);
+            return documentView(documentRow(documentId, false));
         }
-        refreshHead(projectId, access);
-        latestFiles.apply(access.repoKey, Collections.singletonMap(currentPath, bytes),
-                Collections.<String>emptySet(), Collections.<String>emptySet());
-        audit.log(actor, "VERSION_RESTORE", projectId, "FILE", documentId,
-                "恢复文档到 v" + versionNo + "，生成 v" + nextNo, null, null);
-        return documentView(documentRow(documentId, false));
     }
 
     @Transactional
